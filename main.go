@@ -1,0 +1,142 @@
+// Simple Key Distribution - a Go port of the original Python program.
+//
+// It pulls authorised SSH public keys from a central configurable
+// location and writes them to the current user's authorized_keys file.
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/jiawei2912/SimpleKeyDistribution/config"
+	"github.com/jiawei2912/SimpleKeyDistribution/constants"
+	"github.com/jiawei2912/SimpleKeyDistribution/monitor"
+	"github.com/jiawei2912/SimpleKeyDistribution/notification"
+	"github.com/jiawei2912/SimpleKeyDistribution/skd"
+	"github.com/jiawei2912/SimpleKeyDistribution/utils/mylogger"
+	"gopkg.in/yaml.v3"
+)
+
+var cfg config.Config
+var logger = mylogger.GetLogger()
+
+func main() {
+	runningCfg, created, err := config.GetManager().GetConfig()
+	if err != nil {
+		logger.Fatal("%s", err)
+	}
+	cfg = runningCfg
+
+	logger.Info("Starting Simple Key Distribution %s...", verNum)
+	logger.Info("Configuration settings:")
+	if settings, err := yaml.Marshal(cfg); err == nil {
+		logger.Info("%s", string(settings))
+	}
+
+	if created {
+		logger.Info("No configuration file was found, a default has been written to %s. Configure SKD and restart the service.", constants.ConfigPath)
+		return
+	}
+
+	if cfg.Basic.CheckPerms {
+		if err := assertAuthorisedKeysAsExpected(); err != nil {
+			logger.Fatal("%s", err)
+		}
+	}
+
+	runMonitor()
+}
+
+func runMonitor() {
+	mon := monitor.NewMonitor(&cfg)
+	keysChanged := mon.Subscribe()
+	mon.Start()
+
+	retryTimer := time.NewTimer(0)
+	// disarm the timer
+	if !retryTimer.Stop() {
+		<-retryTimer.C
+	}
+
+	for {
+		select {
+		case <-keysChanged:
+			keysChanged = mon.Subscribe()
+			if cfg.Basic.CheckPerms {
+				if err := assertAuthorisedKeysAsExpected(); err != nil {
+					logger.Error("Refused to update authorised keys: %v", err)
+					retryTimer.Reset(30 * time.Second)
+					continue
+				}
+			}
+			processUpdatedKeys(mon.GetKeys())
+
+		case <-retryTimer.C:
+			if cfg.Basic.CheckPerms {
+				if err := assertAuthorisedKeysAsExpected(); err != nil {
+					logger.Error("Refused to update authorised keys: %v", err)
+					retryTimer.Reset(30 * time.Second)
+					continue
+				}
+			}
+			processUpdatedKeys(mon.GetKeys())
+		}
+
+	}
+}
+
+// assertAuthorisedKeysAsExpected throws an error if the authorised keys files
+// has the wrong permissions and it couldn't fix it.
+func assertAuthorisedKeysAsExpected() error {
+	ok, err := skd.CheckAuthorisedKeysPermissions(cfg.Basic.AuthorisedKeysPath)
+	if err != nil {
+		return err
+	}
+	if ok {
+		return nil
+	}
+	if !cfg.Basic.FixPerms {
+		return fmt.Errorf("authorized_keys does not have correct permissions (0600)")
+	}
+	logger.Info("FixPerms is true. Attempting to fix permissions of authorized_keys...")
+	if err := skd.FixAuthorisedKeysPermissions(cfg.Basic.AuthorisedKeysPath); err != nil {
+		logger.Error("Could not set permissions for authorized_keys: %v", err)
+		return err
+	}
+	return nil
+}
+
+// processUpdatedKeys updates the authorized_keys file with the provided keys.
+func processUpdatedKeys(keys []string) {
+	var successMsg string
+	var errMsg string
+
+	if err := skd.SyncAuthorisedKeys(cfg.Basic.AuthorisedKeysPath, keys, cfg.Basic.OverrideExistingKeys); err != nil {
+		errMsg = fmt.Sprintf("Error updating authorised keys at %s: %v", cfg.Basic.AuthorisedKeysPath.String(), err)
+	} else if cfg.Basic.OverrideExistingKeys {
+		successMsg = fmt.Sprintf("Synchronised %s with reference keys.", cfg.Basic.AuthorisedKeysPath.String())
+	} else {
+		successMsg = fmt.Sprintf("Updated %s with reference keys.", cfg.Basic.AuthorisedKeysPath.String())
+	}
+
+	msg := errMsg
+	if msg == "" {
+		msg = successMsg
+	}
+
+	if cfg.Webhook.Enabled {
+		status := "success"
+		if errMsg != "" {
+			status = "error"
+		}
+		if webhookErr := notification.SendWebhookNotification(msg, status); webhookErr != "" {
+			logger.Error("%s", webhookErr)
+		}
+	}
+
+	if errMsg != "" {
+		logger.Error("%s", errMsg)
+	} else {
+		logger.Info("%s", successMsg)
+	}
+}
