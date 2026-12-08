@@ -21,9 +21,9 @@ type yamlConfig struct {
 		AuthorisedKeysPath   PathString  `yaml:"authorised_keys_path"`
 	} `yaml:"basic"`
 	KeyServer struct {
-		URL                          URLString `yaml:"url"`
-		AllowedSSHPublicKeyTypes     []string  `yaml:"allowed_ssh_public_key_types"`
-		DisallowedSSHPublicKeysTypes []string  `yaml:"disallowed_ssh_public_keys_types"`
+		URL                   URLString `yaml:"url"`
+		AllowedSSHKeyTypes    []string  `yaml:"allowed_ssh_key_types"`
+		DisallowedSSHKeyTypes []string  `yaml:"disallowed_ssh_key_types"`
 	} `yaml:"key_server"`
 	Webhook struct {
 		Enabled    bool      `yaml:"enabled"`
@@ -42,8 +42,8 @@ func getDefaultYamlConfig() yamlConfig {
 	cfg.Basic.AuthorisedKeysPath = PathString(".ssh/authorized_keys")
 
 	cfg.KeyServer.URL = ""
-	cfg.KeyServer.AllowedSSHPublicKeyTypes = slices.Clone(constants.DefaultSSHPublicKeyTypes)
-	cfg.KeyServer.DisallowedSSHPublicKeysTypes = slices.Clone(constants.DisallowedSSHPublicKeysTypes)
+	cfg.KeyServer.AllowedSSHKeyTypes = slices.Clone(constants.DefaultAllowedSSHKeyTypes)
+	cfg.KeyServer.DisallowedSSHKeyTypes = slices.Clone(constants.DefaultDisallowedSSHKeyTypes)
 
 	cfg.Webhook.Enabled = false
 	cfg.Webhook.HostName = hostname()

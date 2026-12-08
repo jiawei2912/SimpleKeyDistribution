@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -19,13 +18,17 @@ const (
 	validPublicKeyOne = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPjXCBi5RNi+4uRfM6UC2LDyykr0qr9xLmhD2y2+mB+0 skd-test-one"
 	validPublicKeyTwo = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKjGqcr1FcF6wuLs10IJ5L8xhfgMmMzRkK1LRx1Rjqie skd-test-two"
 
-	// Looks like a public key but is rejected by ssh-keygen.
+	// A valid key of a different type (ssh-rsa) than the ed25519
+	// fixtures, to exercise the key type policy.
+	rsaPublicKey = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQCvWokvu8OowCPod3wOlX4I0Uzw4r7IapoGzfUe4mGTIOABcZhg83dQFF8XnzTwW96ZjuvCEecFGOIzhMSFmccgl4C8GulOurfBOrobY/khwisSI7wXXdVVgJW9Yr+0BoNAd2SX5o3NRTG1ybSBQvxriTd7mIdMCjot5KsC7X/LxQ== user@laptop"
+
+	// Looks like a public key but does not parse as one.
 	invalidPublicKey = "ssh-ed25519 AAAAnot-a-real-public-key skd-test"
 )
 
 func TestPollKeyServerValidatesKeysAndNotifies(t *testing.T) {
-	// Blank lines and duplicates are dropped; the invalid key is only
-	// dropped when ssh-keygen is available.
+	// Blank lines and duplicates are dropped, and the invalid key is
+	// always filtered out by the built-in validation.
 	body := "\n" + validPublicKeyOne + "\n" + invalidPublicKey + "\n" + validPublicKeyOne + "\n\n"
 	m, ch := newTestMonitor(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(body))
@@ -39,10 +42,6 @@ func TestPollKeyServerValidatesKeysAndNotifies(t *testing.T) {
 
 	// The keys keep the order they appear in the file.
 	want := []string{validPublicKeyOne}
-	if !sshKeygenAvailable(t) {
-		// Without ssh-keygen the invalid key cannot be filtered out.
-		want = []string{validPublicKeyOne, invalidPublicKey}
-	}
 	if got := m.GetKeys(); !slices.Equal(got, want) {
 		t.Fatalf("got keys %v, want %v", got, want)
 	}
@@ -130,15 +129,156 @@ func TestPollKeyServerKeepsFileOrder(t *testing.T) {
 	}
 }
 
-func TestValidateKeysWithSSHKeygen(t *testing.T) {
-	sshKeygen, err := exec.LookPath("ssh-keygen")
-	if err != nil {
-		t.Skip("ssh-keygen is not available on this system")
+// newPolicyTestMonitor returns a Monitor whose key type policy is set
+// directly on its config; it is for testing validateKeys in isolation,
+// without a key server.
+func newPolicyTestMonitor(allowed, disallowed []string) *Monitor {
+	var cfg config.Config
+	cfg.KeyServer.AllowedSSHKeyTypes = allowed
+	cfg.KeyServer.DisallowedSSHKeyTypes = disallowed
+	return NewMonitor(&cfg)
+}
+
+func TestValidateKeysDropsInvalidKeys(t *testing.T) {
+	m := newPolicyTestMonitor(nil, nil)
+
+	keys := []string{invalidPublicKey, validPublicKeyOne, rsaPublicKey}
+	got := m.validateKeys(keys)
+	if want := []string{validPublicKeyOne, rsaPublicKey}; !slices.Equal(got, want) {
+		t.Fatalf("got keys %v, want %v", got, want)
+	}
+}
+
+func TestValidateKeysAppliesKeyTypePolicy(t *testing.T) {
+	tests := []struct {
+		name       string
+		allowed    []string
+		disallowed []string
+		want       []string
+	}{
+		{
+			// Lists that are not set restrict nothing: every type
+			// is allowed unless it is explicitly disallowed.
+			name: "empty lists allow every type",
+			want: []string{validPublicKeyOne, rsaPublicKey},
+		},
+		{
+			name:    "asterisk allows every type",
+			allowed: []string{"*"},
+			want:    []string{validPublicKeyOne, rsaPublicKey},
+		},
+		{
+			name:    "only listed types are allowed",
+			allowed: []string{"ssh-ed25519"},
+			want:    []string{validPublicKeyOne},
+		},
+		{
+			name:       "disallowed wins over asterisk",
+			allowed:    []string{"*"},
+			disallowed: []string{"ssh-rsa"},
+			want:       []string{validPublicKeyOne},
+		},
+		{
+			name:       "disallowed wins over allowed",
+			allowed:    []string{"ssh-ed25519", "ssh-rsa"},
+			disallowed: []string{"ssh-rsa"},
+			want:       []string{validPublicKeyOne},
+		},
 	}
 
-	got := validateKeysWithSSHKeygen([]string{invalidPublicKey, validPublicKeyOne}, sshKeygen)
-	if !slices.Equal(got, []string{validPublicKeyOne}) {
-		t.Fatalf("got keys %v, want only the valid key", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newPolicyTestMonitor(tt.allowed, tt.disallowed)
+			got := m.validateKeys([]string{validPublicKeyOne, rsaPublicKey})
+			if !slices.Equal(got, tt.want) {
+				t.Fatalf("got keys %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSSHKeyTypeAllowed(t *testing.T) {
+	tests := []struct {
+		name       string
+		keyType    string
+		allowed    []string
+		disallowed []string
+		want       bool
+	}{
+		{
+			name:    "type in allowed list",
+			keyType: "ssh-rsa",
+			allowed: []string{"ssh-rsa"},
+			want:    true,
+		},
+		{
+			name:    "type not in allowed list",
+			keyType: "ssh-dss",
+			allowed: []string{"ssh-rsa"},
+			want:    false,
+		},
+		{
+			name:    "asterisk allows every type",
+			keyType: "ssh-dss",
+			allowed: []string{"*"},
+			want:    true,
+		},
+		{
+			name:    "empty allowed list allows every type",
+			keyType: "ssh-dss",
+			want:    true,
+		},
+		{
+			name:       "asterisk minus disallowed",
+			keyType:    "ssh-dss",
+			allowed:    []string{"*"},
+			disallowed: []string{"ssh-dss"},
+			want:       false,
+		},
+		{
+			name:       "disallowed wins over allowed",
+			keyType:    "ssh-dss",
+			allowed:    []string{"ssh-dss"},
+			disallowed: []string{"ssh-dss"},
+			want:       false,
+		},
+		{
+			// The asterisk is only special in the allowed list;
+			// a literal "*" in disallowed matches no real key
+			// type and so disallows nothing.
+			name:       "asterisk in disallowed is literal",
+			keyType:    "ssh-dss",
+			allowed:    []string{"*"},
+			disallowed: []string{"*"},
+			want:       true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := sshKeyTypeAllowed(tt.keyType, tt.allowed, tt.disallowed); got != tt.want {
+				t.Fatalf("sshKeyTypeAllowed(%q, %v, %v) = %v, want %v", tt.keyType, tt.allowed, tt.disallowed, got, tt.want)
+			}
+		})
+	}
+}
+
+// The type policy comes from the yaml config: with only ssh-ed25519
+// allowed, an rsa key fetched from the key server must not make it to
+// the keys the update loop sees.
+func TestPollKeyServerAppliesKeyTypePolicy(t *testing.T) {
+	body := validPublicKeyOne + "\n" + rsaPublicKey + "\n"
+	m, ch := newTestMonitorWithKeyServerYAML(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(body))
+	}), "    allowed_ssh_key_types:\n        - ssh-ed25519\n")
+
+	m.pollKeyServer()
+
+	if !notified(t, ch) {
+		t.Fatal("expected a notification after the poll")
+	}
+	if got := m.GetKeys(); !slices.Equal(got, []string{validPublicKeyOne}) {
+		t.Fatalf("got keys %v, want only the allowed ed25519 key", got)
 	}
 }
 
@@ -183,23 +323,31 @@ func TestGetKeysConcurrentWithPoll(t *testing.T) {
 // backed by handler, plus a subscription taken before any polling (the
 // Notifier must have a subscriber before Notify is called).
 func newTestMonitor(t *testing.T, handler http.Handler) (*Monitor, <-chan struct{}) {
+	return newTestMonitorWithKeyServerYAML(t, handler, "")
+}
+
+// newTestMonitorWithKeyServerYAML is newTestMonitor, with extra yaml
+// lines appended inside the key_server section of the test config, so
+// tests can exercise the configured key type policy end to end.
+func newTestMonitorWithKeyServerYAML(t *testing.T, handler http.Handler, extraKeyServerYAML string) (*Monitor, <-chan struct{}) {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	cfg := loadTestConfig(t, server.URL)
+	cfg := loadTestConfig(t, server.URL, extraKeyServerYAML)
 	m := NewMonitor(&cfg)
 	return m, m.Subscribe()
 }
 
 // loadTestConfig writes a conf.yaml pointing the key server at
-// keyServerURL, makes its directory the working directory, and loads it
-// through the config manager, exactly like the program does at startup.
-// The monitor reads the config through the manager, so the values cannot
-// be constructed directly here.
-func loadTestConfig(t *testing.T, keyServerURL string) config.Config {
+// keyServerURL (plus any extra key_server yaml lines), makes its
+// directory the working directory, and loads it through the config
+// manager, exactly like the program does at startup: the values are
+// proven to come out of a real config file rather than being
+// constructed here.
+func loadTestConfig(t *testing.T, keyServerURL, extraKeyServerYAML string) config.Config {
 	t.Helper()
-	conf := "basic:\n    timer_interval_seconds: 60\nkey_server:\n    url: " + keyServerURL + "\n"
+	conf := "basic:\n    timer_interval_seconds: 60\nkey_server:\n    url: " + keyServerURL + "\n" + extraKeyServerYAML
 
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, constants.ConfigPath), []byte(conf), 0o600); err != nil {
@@ -241,12 +389,6 @@ func notified(t *testing.T, ch <-chan struct{}) bool {
 	default:
 		return false
 	}
-}
-
-func sshKeygenAvailable(t *testing.T) bool {
-	t.Helper()
-	_, err := exec.LookPath("ssh-keygen")
-	return err == nil
 }
 
 // mutableBody serves configurable content and can be made to fail.

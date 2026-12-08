@@ -11,6 +11,7 @@ against a configured file server (hosting a list of public keys).
 
 - **Pull-based**: This program pulls, so it doesn't need to be exposed.
 - **Update or Sync**: Can be configured to append or to synchornise (destructive) public keys.
+- **Key validation**: Fetched keys are parsed and type-checked with a Go SSH library; no external tools are required.
 - **Simple Key Server**: Public keys can be hosted on anything that can serve a text file.
 - **Webhook**: The script can notify a service via webhook (untested).
 
@@ -29,8 +30,8 @@ against a configured file server (hosting a list of public keys).
 
 ### Key Server Settings
 - URL: Must point to an HTTP GET endpoint that returns a text file (containing one public key per line).
-- AllowedSSHPublicKeyTypes: Types of keys that SKD will accept.
-- DisallowedSSHPublicKeysTypes: Types of keys that SKD will not accept.
+- AllowedSSHKeyTypes: Types of keys that SKD will accept. A list containing * (or no list at all) accepts every type except those in DisallowedSSHKeyTypes.
+- DisallowedSSHKeyTypes: Types of keys that SKD will not accept. This list always wins over AllowedSSHKeyTypes.
 
 ### Webhook Settings
 - Enabled: If true, SKD will send a webhook message whenever it updates the keys.
@@ -73,13 +74,13 @@ basic:
     authorised_keys_path: .ssh/authorized_keys
 key_server:
     url: https://keys.example.com/authorized_keys.txt
-    allowed_ssh_public_key_types:
+    allowed_ssh_key_types:
         - ssh-rsa
         - ecdsa-sha2-nistp256
         - ecdsa-sha2-nistp384
         - ecdsa-sha2-nistp521
         - ssh-ed25519
-    disallowed_ssh_public_keys_types:
+    disallowed_ssh_key_types:
         - ssh-dss
 webhook:
     enabled: false

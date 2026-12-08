@@ -44,6 +44,7 @@ func main() {
 		}
 	}
 
+	logger.Info("Staring Simple Key Distribution...")
 	runMonitor()
 }
 

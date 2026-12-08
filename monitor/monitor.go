@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +14,7 @@ import (
 	"github.com/jiawei2912/SimpleKeyDistribution/config"
 	"github.com/jiawei2912/SimpleKeyDistribution/utils/mixins"
 	"github.com/jiawei2912/SimpleKeyDistribution/utils/mylogger"
+	"golang.org/x/crypto/ssh"
 )
 
 var logger = mylogger.GetLogger()
@@ -34,7 +33,9 @@ func NewMonitor(cfg *config.Config) *Monitor {
 	return &Monitor{cfg: cfg}
 }
 
+// Start starts the monitor in a separate goroutine
 func (m *Monitor) Start() {
+	m.PollOnce() // because the started coroutine calls the first time only after the timer
 	go m.startMonitorCoroutine()
 }
 
@@ -99,13 +100,7 @@ func (m *Monitor) pollKeyServer() {
 	}
 	logger.Info("Fetched keys from key server.")
 
-	sshKeygen, err := exec.LookPath("ssh-keygen")
-	if err == nil {
-		logger.Info("ssh-keygen is present, validating keys.")
-		keys = validateKeysWithSSHKeygen(keys, sshKeygen)
-	} else {
-		logger.Warning("Could not find ssh-keygen, skipping key validation.")
-	}
+	keys = m.validateKeys(keys)
 
 	// I'm not sorting the keys just incase it's somehow important. Maybe the user
 	// likes to manually sort their keys, who knows?
@@ -141,10 +136,7 @@ func (m *Monitor) fetchKeys() ([]string, error) {
 		return nil, errors.New("key server response is not valid UTF-8")
 	}
 
-	// Deduplicate the keys while keeping the order they appear in the
-	// file. Map iteration order would be random, which would make two
-	// identical fetches look like a change; sorting would impose an
-	// order the user may have chosen deliberately.
+	// Deduplicate the keys with a map but preserve order with a list
 	seen := make(map[string]struct{})
 	keys := make([]string, 0)
 	for _, line := range strings.Split(string(body), "\n") {
@@ -158,40 +150,29 @@ func (m *Monitor) fetchKeys() ([]string, error) {
 	return keys, nil
 }
 
-// validateKeysWithSSHKeygen validates each key with the ssh-keygen command
-// assuming it's available at sshKeygen. Drops bad keys.
-func validateKeysWithSSHKeygen(keys []string, sshKeygen string) []string {
-	tmpFile, err := os.CreateTemp("", "skd-public-key-*.txt")
-	if err != nil {
-		logger.Warning("Could not create temporary file for key validation: %v", err)
-		return keys
-	}
-	tmpPath := tmpFile.Name()
-	tmpFile.Close()
-	defer os.Remove(tmpPath)
-
+func (m *Monitor) validateKeys(keys []string) []string {
 	validated := make([]string, 0, len(keys))
 	for _, key := range keys {
-		if err := os.WriteFile(tmpPath, []byte(key+"\n"), 0o600); err != nil {
-			logger.Warning("Could not write key for validation: %v", err)
-			// Keep the key (soft-fail)
-			validated = append(validated, key)
+		pubKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(key))
+		// Throw bad keys
+		if err != nil {
+			logger.Warning("Discarded invalid public key fetched from key server: %s", truncateForLog(key))
 			continue
 		}
 
-		// ssh-keygen -l -f <file> to read key. It exits with a
-		// non-zero if the key file can't be parsed by it.
-		err := exec.Command(sshKeygen, "-l", "-f", tmpPath).Run()
-		var exitErr *exec.ExitError
-		switch {
-		case err == nil:
-			validated = append(validated, key)
-		case errors.As(err, &exitErr):
-			logger.Warning("Discarded invalid public key fetched from key server: %s", truncateForLog(key))
-		default:
-			logger.Warning("Could not run ssh-keygen to validate key: %v", err)
-			validated = append(validated, key)
+		// Throw disallowed keys
+		if slices.Contains(m.cfg.KeyServer.DisallowedSSHKeyTypes, pubKey.Type()) {
+			logger.Info("Discarded disallowed public key of type %q: %s", pubKey.Type(), truncateForLog(key))
+			continue
 		}
+
+		// Toss if key type isn't allowed
+		allowedTypes := m.cfg.KeyServer.AllowedSSHKeyTypes
+		if !(slices.Contains(allowedTypes, "*") || slices.Contains(allowedTypes, pubKey.Type())) {
+			logger.Info("Discarded not allowed public key of type %q: %s", pubKey.Type(), truncateForLog(key))
+		}
+
+		validated = append(validated, key)
 	}
 	return validated
 }

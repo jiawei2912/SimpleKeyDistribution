@@ -19,10 +19,10 @@ const validConfYAML = `basic:
     authorised_keys_path: .ssh/authorized_keys
 key_server:
     url: https://keys.example.com/authorized_keys.txt
-    allowed_ssh_public_key_types:
+    allowed_ssh_key_types:
         - ssh-ed25519
         - ssh-rsa
-    disallowed_ssh_public_keys_types:
+    disallowed_ssh_key_types:
         - ssh-dss
 webhook:
     enabled: true
@@ -88,11 +88,11 @@ func TestLoadConfigCreatesDefaultFile(t *testing.T) {
 	if got := cfg.KeyServer.URL.String(); got != "" {
 		t.Errorf("default key_server.url = %q, want empty", got)
 	}
-	if got := cfg.KeyServer.AllowedSSHPublicKeyTypes; len(got) != len(constants.DefaultSSHPublicKeyTypes) {
-		t.Errorf("default allowed_ssh_public_key_types = %v, want the default list", got)
+	if got := cfg.KeyServer.AllowedSSHKeyTypes; len(got) != len(constants.DefaultAllowedSSHKeyTypes) {
+		t.Errorf("default allowed_ssh_key_types = %v, want the default list", got)
 	}
-	if got := cfg.KeyServer.DisallowedSSHPublicKeysTypes; len(got) != len(constants.DisallowedSSHPublicKeysTypes) {
-		t.Errorf("default disallowed_ssh_public_keys_types = %v, want the default list", got)
+	if got := cfg.KeyServer.DisallowedSSHKeyTypes; len(got) != len(constants.DefaultDisallowedSSHKeyTypes) {
+		t.Errorf("default disallowed_ssh_key_types = %v, want the default list", got)
 	}
 	if cfg.Webhook.Enabled {
 		t.Error("default webhook.enabled = true, want false")
@@ -129,11 +129,11 @@ func TestLoadConfigReadsExistingFile(t *testing.T) {
 	if got := cfg.KeyServer.URL.String(); got != "https://keys.example.com/authorized_keys.txt" {
 		t.Errorf("key_server.url = %q", got)
 	}
-	if got := cfg.KeyServer.AllowedSSHPublicKeyTypes; len(got) != 2 || got[0] != "ssh-ed25519" || got[1] != "ssh-rsa" {
-		t.Errorf("allowed_ssh_public_key_types = %v", got)
+	if got := cfg.KeyServer.AllowedSSHKeyTypes; len(got) != 2 || got[0] != "ssh-ed25519" || got[1] != "ssh-rsa" {
+		t.Errorf("allowed_ssh_key_types = %v", got)
 	}
-	if got := cfg.KeyServer.DisallowedSSHPublicKeysTypes; len(got) != 1 || got[0] != "ssh-dss" {
-		t.Errorf("disallowed_ssh_public_keys_types = %v", got)
+	if got := cfg.KeyServer.DisallowedSSHKeyTypes; len(got) != 1 || got[0] != "ssh-dss" {
+		t.Errorf("disallowed_ssh_key_types = %v", got)
 	}
 	if !cfg.Webhook.Enabled {
 		t.Error("webhook.enabled = false, want true")
