@@ -3,6 +3,7 @@ package skd
 import (
 	"golang.org/x/crypto/ssh"
 
+	"github.com/jiawei2912/SimpleKeyDistribution/config"
 	"github.com/jiawei2912/SimpleKeyDistribution/utils"
 )
 
@@ -51,4 +52,33 @@ func getKeyFingerprints(lines []string) map[string]bool {
 		}
 	}
 	return fingerprints
+}
+
+func CheckAuthorisedKeysAsExpected(keyPath config.PathString) (missingKeys, extraKeys []string, err error) {
+	authorisedKeysPath, err := resolveKeyPath(keyPath)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	expectedKeys := ReadKeyLog()
+	skdKeys, extraKeys, err := readAuthorisedKeys(authorisedKeysPath, expectedKeys)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// A key log key with no line of its own in the file is missing.
+	liveFingerprints := getKeyFingerprints(skdKeys)
+	for _, key := range expectedKeys {
+		fingerprint, ok := getKeyFingerprint(key)
+		if !ok {
+			// Unparseable entries were already warned about by
+			// readAuthorisedKeys.
+			continue
+		}
+		if !liveFingerprints[fingerprint] {
+			missingKeys = append(missingKeys, key)
+		}
+	}
+
+	return missingKeys, extraKeys, nil
 }

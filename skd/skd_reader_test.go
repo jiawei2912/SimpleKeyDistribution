@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/jiawei2912/SimpleKeyDistribution/config"
+	"github.com/jiawei2912/SimpleKeyDistribution/constants"
 )
 
 func TestReadAuthorisedKeysClassifiesByKeyMaterial(t *testing.T) {
@@ -181,5 +184,147 @@ func TestReadAuthorisedKeysEmptyFile(t *testing.T) {
 	}
 	if len(skdKeys) != 0 || len(otherKeys) != 0 {
 		t.Fatalf("got (%q, %q), want no keys from an empty file", skdKeys, otherKeys)
+	}
+}
+
+// The key log is the reference for the check: missingKeys holds the
+// key log keys that are not in the file, extraKeys holds the lines
+// in the file that are not in the key log, both compared by key
+// material, never by comment. Which of them count as deviations is
+// the caller's decision (append mode only rejects missingKeys,
+// override mode rejects both); these tests pin what the check
+// reports, not how it is interpreted.
+func TestCheckAuthorisedKeysAsExpected(t *testing.T) {
+	tests := []struct {
+		name        string
+		keyLog      []string // nil: no key log at all
+		file        []string // nil: no authorised keys file at all
+		wantMissing []string
+		wantExtra   []string
+	}{
+		{
+			name:        "file holds exactly the key log keys",
+			keyLog:      []string{keyOne, keyTwo},
+			file:        []string{keyOneMarked, keyTwoMarked},
+			wantMissing: nil,
+			wantExtra:   nil,
+		},
+		{
+			// Unmanaged keys and unparseable lines are extra, never
+			// missing.
+			name:        "unmanaged keys and unparseable lines are extra",
+			keyLog:      []string{keyOne},
+			file:        []string{userKey, invalidKey, keyOneMarked},
+			wantMissing: nil,
+			wantExtra:   []string{userKey, invalidKey},
+		},
+		{
+			// The comment (and with it the SKD prefix) is not part
+			// of the comparison, only the key material is.
+			name:        "a managed key without the prefix is not missing",
+			keyLog:      []string{keyOne},
+			file:        []string{keyOne},
+			wantMissing: nil,
+			wantExtra:   nil,
+		},
+		{
+			// Missing keys are reported in key log order.
+			name:        "key log keys are missing from the file",
+			keyLog:      []string{keyOne, keyTwo},
+			file:        []string{keyOneMarked},
+			wantMissing: []string{keyTwo},
+			wantExtra:   nil,
+		},
+		{
+			// A missing file counts as an empty one, so every key
+			// log key is missing from it.
+			name:        "a missing file counts as empty",
+			keyLog:      []string{keyOne, keyTwo},
+			file:        nil,
+			wantMissing: []string{keyOne, keyTwo},
+			wantExtra:   nil,
+		},
+		{
+			name:        "duplicate key log entries with the key present",
+			keyLog:      []string{keyOne, keyOne},
+			file:        []string{keyOneMarked},
+			wantMissing: nil,
+			wantExtra:   nil,
+		},
+		{
+			// A corrupted key log must not fail the check: the
+			// parseable keys are still compared.
+			name:        "unparseable key log entries are ignored",
+			keyLog:      []string{invalidKey, keyOne},
+			file:        []string{keyOneMarked},
+			wantMissing: nil,
+			wantExtra:   nil,
+		},
+		{
+			// With no key log every line in the file is extra.
+			name:        "an empty key log marks every line extra",
+			keyLog:      nil,
+			file:        []string{userKey, invalidKey},
+			wantMissing: nil,
+			wantExtra:   []string{userKey, invalidKey},
+		},
+		{
+			// The SKD prefix must not make a line managed: only the
+			// key log says what SKD manages.
+			name:        "a marked line not in the key log is extra",
+			keyLog:      []string{keyOne},
+			file:        []string{keyOneMarked, userKeyMarked},
+			wantMissing: nil,
+			wantExtra:   []string{userKeyMarked},
+		},
+		{
+			// First run: nothing managed, no file yet.
+			name:        "an empty key log and no file",
+			keyLog:      nil,
+			file:        nil,
+			wantMissing: nil,
+			wantExtra:   nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := setup(t)
+			keysPath := config.PathString(filepath.Join(dir, "authorized_keys"))
+
+			if tt.keyLog != nil {
+				writeFileLines(t, constants.KeyLogPath, tt.keyLog)
+			}
+			if tt.file != nil {
+				writeFileLines(t, keysPath.String(), tt.file)
+			}
+
+			gotMissing, gotExtra, err := CheckAuthorisedKeysAsExpected(keysPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(gotMissing, tt.wantMissing) {
+				t.Fatalf("missing keys = %q, want %q", gotMissing, tt.wantMissing)
+			}
+			if !slices.Equal(gotExtra, tt.wantExtra) {
+				t.Fatalf("extra keys = %q, want %q", gotExtra, tt.wantExtra)
+			}
+		})
+	}
+}
+
+// A file that cannot be read is an error, not a verdict: the caller
+// must not mistake a broken read for a healthy or a drifted file.
+func TestCheckAuthorisedKeysAsExpectedUnreadableFile(t *testing.T) {
+	dir := setup(t)
+	keysPath := config.PathString(filepath.Join(dir, "authorized_keys"))
+
+	// A directory cannot be read as a file.
+	if err := os.Mkdir(keysPath.String(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := CheckAuthorisedKeysAsExpected(keysPath); err == nil {
+		t.Fatal("want an error for an authorised keys file that cannot be read")
 	}
 }

@@ -39,12 +39,12 @@ func main() {
 	}
 
 	if cfg.Basic.CheckPerms {
-		if err := assertAuthorisedKeysAsExpected(); err != nil {
+		if err := assertAuthorisedKeysPermsAsExpected(); err != nil {
 			logger.Fatal("%s", err)
 		}
 	}
 
-	logger.Info("Staring Simple Key Distribution...")
+	logger.Info("Starting Simple Key Distribution...")
 	runMonitor()
 }
 
@@ -69,7 +69,7 @@ func runMonitor() {
 		case <-keysChanged:
 			keysChanged = mon.Subscribe()
 			if cfg.Basic.CheckPerms {
-				if err := assertAuthorisedKeysAsExpected(); err != nil {
+				if err := assertAuthorisedKeysPermsAsExpected(); err != nil {
 					logger.Error("Refused to update authorised keys: %v", err)
 					retryTimer.Reset(30 * time.Second)
 					continue
@@ -79,7 +79,7 @@ func runMonitor() {
 
 		case <-retryTimer.C:
 			if cfg.Basic.CheckPerms {
-				if err := assertAuthorisedKeysAsExpected(); err != nil {
+				if err := assertAuthorisedKeysPermsAsExpected(); err != nil {
 					logger.Error("Refused to update authorised keys: %v", err)
 					retryTimer.Reset(30 * time.Second)
 					continue
@@ -90,21 +90,31 @@ func runMonitor() {
 		case <-ensureTimer.C:
 			ensureTimer.Reset(time.Duration(cfg.Basic.TimerIntervalSeconds) * time.Second)
 			if cfg.Basic.CheckPerms {
-				if err := assertAuthorisedKeysAsExpected(); err != nil {
+				if err := assertAuthorisedKeysPermsAsExpected(); err != nil {
 					logger.Error("Refused to ensure authorised keys: %v", err)
 					retryTimer.Reset(30 * time.Second)
 					continue
 				}
 			}
-			processUpdatedKeys(mon.GetKeys())
+
+			asExpected, err := checkAuthorisedKeysAsExpected()
+			if err != nil {
+				logger.Error("Could not check whether the authorised keys file is as expected: %v", err)
+				continue
+			}
+			if !asExpected {
+				logger.Warning("The authorised keys file is not as expected. Repairing...")
+				processUpdatedKeys(mon.GetKeys())
+			}
+
 		}
 
 	}
 }
 
-// assertAuthorisedKeysAsExpected throws an error if the authorised keys files
+// assertAuthorisedKeysPermsAsExpected throws an error if the authorised keys files
 // has the wrong permissions and it couldn't fix it.
-func assertAuthorisedKeysAsExpected() error {
+func assertAuthorisedKeysPermsAsExpected() error {
 	ok, err := skd.CheckAuthorisedKeysPermissions(cfg.Basic.AuthorisedKeysPath)
 	if err != nil {
 		return err
@@ -121,6 +131,28 @@ func assertAuthorisedKeysAsExpected() error {
 		return err
 	}
 	return nil
+}
+
+// checkAuthorisedKeysAsExpected reports whether the authorised keys
+// file matches what SKD expects
+func checkAuthorisedKeysAsExpected() (bool, error) {
+	missingKeys, extraKeys, err := skd.CheckAuthorisedKeysAsExpected(cfg.Basic.AuthorisedKeysPath)
+	if err != nil {
+		return false, err
+	}
+
+	asExpected := true
+	for _, key := range missingKeys {
+		logger.Warning("Authorised keys file %s is missing a key recorded in the key log: %s", cfg.Basic.AuthorisedKeysPath.String(), key)
+		asExpected = false
+	}
+	if cfg.Basic.OverrideExistingKeys {
+		for _, line := range extraKeys {
+			logger.Warning("Authorised keys file %s holds a line that is not in the key log: %s", cfg.Basic.AuthorisedKeysPath.String(), line)
+			asExpected = false
+		}
+	}
+	return asExpected, nil
 }
 
 // processUpdatedKeys updates the authorized_keys file with the provided keys.

@@ -26,7 +26,7 @@ against a configured file server (hosting a list of public keys).
 - OverrideExistingKeys: If true, all keys are synchronised - keys that do not exist in the key server will be removed.
 - CheckPerms: If true, SKD will refuse to update the authoriised key file if its permissions are too permissive.
 - FixPerms: If true, SKD will attempt to fix the permissions of the authorised key file.
-- EnsureLiveKeys: If true, SKD will also check and update the authorised keys file (if necessary) each poll interval to ensure that the file is consistent.
+- EnsureLiveKeys: If true, SKD will also check and update the authorised keys file (if necessary) each poll interval to ensure that the file is consistent. The check compares the file against the key log and logs a warning for every difference it finds: in append mode every managed key must be in the file, in override mode the file must hold exactly the managed keys.
 - AuthorisedKeysPath: The path to the authorised keys file. Defaults to ~/.ssh/authorized_keys.
 
 ### Key Server Settings
