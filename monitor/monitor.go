@@ -29,8 +29,11 @@ type Monitor struct {
 	prevFetchedKeys []string
 }
 
-func NewMonitor(cfg *config.Config) *Monitor {
-	return &Monitor{cfg: cfg}
+func NewMonitor(cfg *config.Config, prevFetchedKeys []string) *Monitor {
+	return &Monitor{
+		cfg:             cfg,
+		prevFetchedKeys: slices.Clone(prevFetchedKeys),
+	}
 }
 
 // Start starts the monitor in a separate goroutine
@@ -167,9 +170,11 @@ func (m *Monitor) validateKeys(keys []string) []string {
 		}
 
 		// Toss if key type isn't allowed
+		// Empty list and * treated as allow all.
 		allowedTypes := m.cfg.KeyServer.AllowedSSHKeyTypes
-		if !(slices.Contains(allowedTypes, "*") || slices.Contains(allowedTypes, pubKey.Type())) {
+		if !(len(allowedTypes) == 0 || slices.Contains(allowedTypes, "*") || slices.Contains(allowedTypes, pubKey.Type())) {
 			logger.Info("Discarded not allowed public key of type %q: %s", pubKey.Type(), truncateForLog(key))
+			continue
 		}
 
 		validated = append(validated, key)

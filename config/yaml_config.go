@@ -19,6 +19,7 @@ type yamlConfig struct {
 		CheckPerms           bool        `yaml:"check_perms"`
 		FixPerms             bool        `yaml:"fix_perms"`
 		AuthorisedKeysPath   PathString  `yaml:"authorised_keys_path"`
+		EnsureLiveKeys       bool        `yaml:"ensure_live_keys"`
 	} `yaml:"basic"`
 	KeyServer struct {
 		URL                   URLString `yaml:"url"`
@@ -38,6 +39,7 @@ func getDefaultYamlConfig() yamlConfig {
 	cfg.Basic.OverrideExistingKeys = true
 	cfg.Basic.CheckPerms = true
 	cfg.Basic.FixPerms = true
+	cfg.Basic.EnsureLiveKeys = true
 	// If it's relative, resolve it against $HOME.
 	cfg.Basic.AuthorisedKeysPath = PathString(".ssh/authorized_keys")
 

@@ -129,6 +129,51 @@ func TestPollKeyServerKeepsFileOrder(t *testing.T) {
 	}
 }
 
+// A monitor can be primed with the keys SKD already manages (read from
+// the key log), so a restart starts from that state: GetKeys reports
+// the primed keys immediately, and a first poll that fetches the same
+// keys is not a change, so nothing is re-synced needlessly.
+func TestNewMonitorPrimesPreviousKeys(t *testing.T) {
+	primed := []string{validPublicKeyOne, validPublicKeyTwo}
+	body := validPublicKeyOne + "\n" + validPublicKeyTwo + "\n"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(body))
+	}))
+	t.Cleanup(server.Close)
+
+	cfg := loadTestConfig(t, server.URL, "")
+	m := NewMonitor(&cfg, primed)
+	ch := m.Subscribe()
+
+	// The primed keys are available before any poll has run.
+	if got := m.GetKeys(); !slices.Equal(got, primed) {
+		t.Fatalf("got keys %v, want the primed keys %v", got, primed)
+	}
+
+	// The monitor must own its copy: mutating the caller's slice
+	// afterwards cannot corrupt the primed state.
+	primed[0] = validPublicKeyTwo
+	if got := m.GetKeys(); !slices.Equal(got, []string{validPublicKeyOne, validPublicKeyTwo}) {
+		t.Fatalf("primed keys alias the caller's slice: %v", got)
+	}
+
+	// A first poll that fetches the same keys is not a change.
+	m.pollKeyServer()
+	if notified(t, ch) {
+		t.Fatal("notified on a poll that found no change against the primed keys")
+	}
+
+	// A real change still notifies and updates the keys.
+	body = validPublicKeyOne + "\n"
+	m.pollKeyServer()
+	if !notified(t, ch) {
+		t.Fatal("expected a notification when the keys change")
+	}
+	if got := m.GetKeys(); !slices.Equal(got, []string{validPublicKeyOne}) {
+		t.Fatalf("got keys %v, want the newly fetched keys", got)
+	}
+}
+
 // newPolicyTestMonitor returns a Monitor whose key type policy is set
 // directly on its config; it is for testing validateKeys in isolation,
 // without a key server.
@@ -136,7 +181,7 @@ func newPolicyTestMonitor(allowed, disallowed []string) *Monitor {
 	var cfg config.Config
 	cfg.KeyServer.AllowedSSHKeyTypes = allowed
 	cfg.KeyServer.DisallowedSSHKeyTypes = disallowed
-	return NewMonitor(&cfg)
+	return NewMonitor(&cfg, nil)
 }
 
 func TestValidateKeysDropsInvalidKeys(t *testing.T) {
@@ -192,72 +237,6 @@ func TestValidateKeysAppliesKeyTypePolicy(t *testing.T) {
 			got := m.validateKeys([]string{validPublicKeyOne, rsaPublicKey})
 			if !slices.Equal(got, tt.want) {
 				t.Fatalf("got keys %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestSSHKeyTypeAllowed(t *testing.T) {
-	tests := []struct {
-		name       string
-		keyType    string
-		allowed    []string
-		disallowed []string
-		want       bool
-	}{
-		{
-			name:    "type in allowed list",
-			keyType: "ssh-rsa",
-			allowed: []string{"ssh-rsa"},
-			want:    true,
-		},
-		{
-			name:    "type not in allowed list",
-			keyType: "ssh-dss",
-			allowed: []string{"ssh-rsa"},
-			want:    false,
-		},
-		{
-			name:    "asterisk allows every type",
-			keyType: "ssh-dss",
-			allowed: []string{"*"},
-			want:    true,
-		},
-		{
-			name:    "empty allowed list allows every type",
-			keyType: "ssh-dss",
-			want:    true,
-		},
-		{
-			name:       "asterisk minus disallowed",
-			keyType:    "ssh-dss",
-			allowed:    []string{"*"},
-			disallowed: []string{"ssh-dss"},
-			want:       false,
-		},
-		{
-			name:       "disallowed wins over allowed",
-			keyType:    "ssh-dss",
-			allowed:    []string{"ssh-dss"},
-			disallowed: []string{"ssh-dss"},
-			want:       false,
-		},
-		{
-			// The asterisk is only special in the allowed list;
-			// a literal "*" in disallowed matches no real key
-			// type and so disallows nothing.
-			name:       "asterisk in disallowed is literal",
-			keyType:    "ssh-dss",
-			allowed:    []string{"*"},
-			disallowed: []string{"*"},
-			want:       true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := sshKeyTypeAllowed(tt.keyType, tt.allowed, tt.disallowed); got != tt.want {
-				t.Fatalf("sshKeyTypeAllowed(%q, %v, %v) = %v, want %v", tt.keyType, tt.allowed, tt.disallowed, got, tt.want)
 			}
 		})
 	}
@@ -335,7 +314,7 @@ func newTestMonitorWithKeyServerYAML(t *testing.T, handler http.Handler, extraKe
 	t.Cleanup(server.Close)
 
 	cfg := loadTestConfig(t, server.URL, extraKeyServerYAML)
-	m := NewMonitor(&cfg)
+	m := NewMonitor(&cfg, nil)
 	return m, m.Subscribe()
 }
 

@@ -49,9 +49,14 @@ func main() {
 }
 
 func runMonitor() {
-	mon := monitor.NewMonitor(&cfg)
+	mon := monitor.NewMonitor(&cfg, skd.ReadKeyLog())
 	keysChanged := mon.Subscribe()
 	mon.Start()
+
+	ensureTimer := time.NewTimer(time.Duration(cfg.Basic.TimerIntervalSeconds) * time.Second)
+	if !cfg.Basic.EnsureLiveKeys {
+		ensureTimer.Stop()
+	}
 
 	retryTimer := time.NewTimer(0)
 	// disarm the timer
@@ -76,6 +81,17 @@ func runMonitor() {
 			if cfg.Basic.CheckPerms {
 				if err := assertAuthorisedKeysAsExpected(); err != nil {
 					logger.Error("Refused to update authorised keys: %v", err)
+					retryTimer.Reset(30 * time.Second)
+					continue
+				}
+			}
+			processUpdatedKeys(mon.GetKeys())
+
+		case <-ensureTimer.C:
+			ensureTimer.Reset(time.Duration(cfg.Basic.TimerIntervalSeconds) * time.Second)
+			if cfg.Basic.CheckPerms {
+				if err := assertAuthorisedKeysAsExpected(); err != nil {
+					logger.Error("Refused to ensure authorised keys: %v", err)
 					retryTimer.Reset(30 * time.Second)
 					continue
 				}
