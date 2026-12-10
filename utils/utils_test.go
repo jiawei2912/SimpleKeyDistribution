@@ -132,7 +132,7 @@ func TestGetUserHomeDir(t *testing.T) {
 func TestGetUserServiceFilePath(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "/tmp/skd-xdg-home")
 
-	path, err := GetUserServiceFilePath()
+	path, err := GetUserServiceFileDir()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestGetUserServiceFilePath(t *testing.T) {
 func TestGetUserServiceFilePathViaHomeDir(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "")
 
-	path, err := GetUserServiceFilePath()
+	path, err := GetUserServiceFileDir()
 	if err != nil {
 		t.Fatalf("GetUserServiceFilePath must not fail when the home directory is known: %v", err)
 	}

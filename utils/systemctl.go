@@ -11,7 +11,7 @@ import (
 	"github.com/jiawei2912/SimpleKeyDistribution/constants"
 )
 
-func GetUserServiceFilePath() (string, error) {
+func GetUserServiceFileDir() (string, error) {
 	if configDir := os.Getenv("XDG_CONFIG_HOME"); configDir != "" {
 		return filepath.Join(configDir, "systemd", "user"), nil
 	}

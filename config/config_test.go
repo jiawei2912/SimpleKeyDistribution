@@ -393,6 +393,64 @@ func TestManagerGetConfigInvalidFile(t *testing.T) {
 	}
 }
 
+// With no config file, GetSavedConfigOrDefaults hands out the defaults
+// without creating the file — unlike loadConfig and GetConfig, which
+// write the default file as a side effect. A caller that goes on to
+// fail (configure with a bad setting, say) must not leave a file
+// behind.
+func TestManagerGetSavedConfigOrDefaultsWithoutFile(t *testing.T) {
+	chdir(t, t.TempDir())
+
+	m := newTestManager()
+	cfg, err := m.GetSavedConfigOrDefaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Basic.TimerIntervalSeconds.Int() != 300 {
+		t.Errorf("timer_interval_seconds = %d, want the default 300", cfg.Basic.TimerIntervalSeconds.Int())
+	}
+	if cfg.KeyServer.FetchTimeoutSeconds.Int() != 30 {
+		t.Errorf("fetch_timeout_seconds = %d, want the default 30", cfg.KeyServer.FetchTimeoutSeconds.Int())
+	}
+	if _, err := os.Stat(constants.ConfigPath); !os.IsNotExist(err) {
+		t.Fatal("GetSavedConfigOrDefaults must not create the config file")
+	}
+}
+
+// A saved config that does not validate is still returned, unlike
+// from GetSavedConfig: this leniency is what lets configure repair an
+// invalid file — only the config built on top of this one has to
+// validate.
+func TestManagerGetSavedConfigOrDefaultsLoadsLeniently(t *testing.T) {
+	chdir(t, t.TempDir())
+	// The http key server URL is refused by validation (MITM
+	// protection), so this file is valid yaml but an invalid config.
+	writeConf(t, "basic:\n    timer_interval_seconds: 60\nkey_server:\n    url: http://keys.example.com/keys.txt\n    fetch_timeout_seconds: 30\n")
+
+	m := newTestManager()
+	if _, err := m.GetSavedConfig(); err == nil {
+		t.Fatal("GetSavedConfig must refuse a config that does not validate")
+	}
+	cfg, err := m.GetSavedConfigOrDefaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.KeyServer.URL.String(); got != "http://keys.example.com/keys.txt" {
+		t.Errorf("key_server.url = %q, want the file's value as-is", got)
+	}
+}
+
+// A file that is not valid yaml at all is an error, not a config.
+func TestManagerGetSavedConfigOrDefaultsMalformedFile(t *testing.T) {
+	chdir(t, t.TempDir())
+	writeConf(t, "basic: [this is not a config")
+
+	m := newTestManager()
+	if _, err := m.GetSavedConfigOrDefaults(); err == nil {
+		t.Fatal("GetSavedConfigOrDefaults must fail on a malformed config file")
+	}
+}
+
 func TestManagerReload(t *testing.T) {
 	chdir(t, t.TempDir())
 	writeConf(t, validConfYAML)

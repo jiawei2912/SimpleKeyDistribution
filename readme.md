@@ -13,6 +13,7 @@ against a configured file server (hosting a list of public keys).
 - **Update or Sync**: Can be configured to append or to synchronise public keys.
 - **Key validation**: Fetched keys are parsed and type-checked with a Go SSH library; no external tools are required.
 - **Simple Key Server**: Public keys can be hosted on anything that can serve a text file.
+- **CLI Configuration**: `--configure` sets conf.yaml values from the command line.
 - **Webhook**: The script can notify a service via webhook (untested).
 
 ## Benefits
@@ -52,6 +53,20 @@ git clone https://github.com/jiawei2912/SimpleKeyDistribution
 Manually running SKD will create a default conf.yaml if a conf.yaml doesn't exist. 
 Refer to the configuration section above for explanations of each setting.
 
+Settings can also be configured directly from the command line, with the settings following the flag:
+```
+./skd --configure basic.check_perms=false key_server.url="https://keys.example.com/authorized_keys.txt"
+```
+The keys mirror the yaml keys with their section prefix: basic.timer_interval_seconds, basic.override_existing_keys,
+basic.check_perms, basic.fix_perms, basic.ensure_live_keys, basic.authorised_keys_path, key_server.url,
+key_server.fetch_timeout_seconds, key_server.allowed_ssh_key_types, key_server.disallowed_ssh_key_types,
+webhook.enabled, webhook.host_name and webhook.url. List values are comma separated, e.g.
+key_server.allowed_ssh_key_types="ssh-ed25519,ssh-rsa"; an empty value clears the list. A configure is all or
+nothing: the settings must produce a valid config, and nothing is written when they do not — an existing file is
+left untouched and no file is created. A conf.yaml that does not exist yet is created from the defaults plus the
+given settings, which is enough to go from a fresh clone to a working SKD in one command.
+Settings apply the next time SKD starts; restart the service if it is running.
+
 ## Running SKD as a Service
 SKD can install itself as a systemd user service with the following command:
 ```
@@ -83,6 +98,7 @@ go run .
 - Windows is no longer supported.
 - Keys managed by SKD are now clearly marked with a comment.
 - Command line flags added that allow SKD to insert the service file directly.
+- conf.yaml can now be configured from the command line with --configure.
 
 # 1.1.0
 - Original Python Version

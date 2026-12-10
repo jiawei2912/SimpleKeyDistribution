@@ -2,15 +2,14 @@ package main
 
 import (
 	"embed"
-	"flag"
 	"fmt"
 	"time"
 
+	"github.com/jiawei2912/SimpleKeyDistribution/commands"
 	"github.com/jiawei2912/SimpleKeyDistribution/config"
 	"github.com/jiawei2912/SimpleKeyDistribution/constants"
 	"github.com/jiawei2912/SimpleKeyDistribution/monitor"
 	"github.com/jiawei2912/SimpleKeyDistribution/notification"
-	"github.com/jiawei2912/SimpleKeyDistribution/service_helper"
 	"github.com/jiawei2912/SimpleKeyDistribution/skd"
 	"github.com/jiawei2912/SimpleKeyDistribution/utils/mylogger"
 	"gopkg.in/yaml.v3"
@@ -27,27 +26,7 @@ func main() {
 	cfgMgr.ConfigureManager(config.ManagerConfig{Assets: assets})
 
 	// Handle commands if any
-	createService := flag.Bool("create-service", false, "create a systemd user service file for SKD and exit")
-	installService := flag.Bool("install-service", false, "create the SKD systemd user service, enable and start it, and exit")
-	removeService := flag.Bool("remove-service", false, "remove the SKD systemd user service file and exit")
-	flag.Parse()
-
-	if *createService {
-		if err := service_helper.CreateService(); err != nil {
-			logger.Fatal("%s", err)
-		}
-		return
-	}
-	if *installService {
-		if err := service_helper.InstallService(); err != nil {
-			logger.Fatal("%s", err)
-		}
-		return
-	}
-	if *removeService {
-		if err := service_helper.RemoveService(); err != nil {
-			logger.Fatal("%s", err)
-		}
+	if commands.ExecCLICommandFlagIfAny() {
 		return
 	}
 

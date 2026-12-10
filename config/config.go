@@ -143,6 +143,24 @@ func (m *Manager) GetSavedConfig() (Config, error) {
 	return Config{yamlConfig: yamlCfg}, nil
 }
 
+// GetSavedConfigOrDefaults returns a copy of the saved config or the default config
+// if the saved config does not exist. Unlike GetSavedConfig, this method
+// does NOT validate the config. It's intended for an init scenario or for the
+// CLI tool to allow it to repair an invalid config.
+func (m *Manager) GetSavedConfigOrDefaults() (Config, error) {
+	if _, err := os.Stat(constants.ConfigPath); err != nil {
+		if os.IsNotExist(err) {
+			return Config{yamlConfig: getDefaultYamlConfig()}, nil
+		}
+		return Config{}, err
+	}
+	yamlCfg, _, err := loadConfig(constants.ConfigPath)
+	if err != nil {
+		return Config{}, err
+	}
+	return Config{yamlConfig: yamlCfg}, nil
+}
+
 func (m *Manager) SaveConfig(cfg Config) error {
 	if err := ValidateYamlConfig(cfg.yamlConfig); err != nil {
 		return err
