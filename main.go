@@ -1,10 +1,8 @@
-// Simple Key Distribution - a Go port of the original Python program.
-//
-// It pulls authorised SSH public keys from a central configurable
-// location and writes them to the current user's authorized_keys file.
 package main
 
 import (
+	"embed"
+	"flag"
 	"fmt"
 	"time"
 
@@ -12,16 +10,49 @@ import (
 	"github.com/jiawei2912/SimpleKeyDistribution/constants"
 	"github.com/jiawei2912/SimpleKeyDistribution/monitor"
 	"github.com/jiawei2912/SimpleKeyDistribution/notification"
+	"github.com/jiawei2912/SimpleKeyDistribution/service_helper"
 	"github.com/jiawei2912/SimpleKeyDistribution/skd"
 	"github.com/jiawei2912/SimpleKeyDistribution/utils/mylogger"
 	"gopkg.in/yaml.v3"
 )
 
+//go:embed assets/*
+var assets embed.FS
+
 var cfg config.Config
 var logger = mylogger.GetLogger()
 
 func main() {
-	runningCfg, created, err := config.GetManager().GetConfig()
+	cfgMgr := config.GetManager()
+	cfgMgr.ConfigureManager(config.ManagerConfig{Assets: assets})
+
+	// Handle commands if any
+	createService := flag.Bool("create-service", false, "create a systemd user service file for SKD and exit")
+	installService := flag.Bool("install-service", false, "create the SKD systemd user service, enable and start it, and exit")
+	removeService := flag.Bool("remove-service", false, "remove the SKD systemd user service file and exit")
+	flag.Parse()
+
+	if *createService {
+		if err := service_helper.CreateService(); err != nil {
+			logger.Fatal("%s", err)
+		}
+		return
+	}
+	if *installService {
+		if err := service_helper.InstallService(); err != nil {
+			logger.Fatal("%s", err)
+		}
+		return
+	}
+	if *removeService {
+		if err := service_helper.RemoveService(); err != nil {
+			logger.Fatal("%s", err)
+		}
+		return
+	}
+
+	// Normal Run
+	runningCfg, created, err := cfgMgr.GetConfig()
 	if err != nil {
 		logger.Fatal("%s", err)
 	}

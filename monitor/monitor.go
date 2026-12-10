@@ -121,7 +121,10 @@ func (m *Monitor) pollKeyServer() {
 // fetchKeys downloads the key file from the configured key server.
 // It returns a unique list of keys.
 func (m *Monitor) fetchKeys() ([]string, error) {
-	resp, err := http.Get(m.cfg.KeyServer.URL.String())
+	client := &http.Client{
+		Timeout: time.Duration(m.cfg.KeyServer.FetchTimeoutSeconds.Int()) * time.Second,
+	}
+	resp, err := client.Get(m.cfg.KeyServer.URL.String())
 	if err != nil {
 		return nil, err
 	}

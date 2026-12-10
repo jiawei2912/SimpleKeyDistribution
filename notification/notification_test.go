@@ -34,6 +34,7 @@ func TestSendWebhookNotification(t *testing.T) {
     timer_interval_seconds: 60
 key_server:
     url: https://example.com/keys.txt
+    fetch_timeout_seconds: 30
 webhook:
     enabled: true
     host_name: test-host
@@ -70,6 +71,7 @@ func TestSendWebhookNotificationEmptyStatus(t *testing.T) {
     timer_interval_seconds: 60
 key_server:
     url: https://example.com/keys.txt
+    fetch_timeout_seconds: 30
 webhook:
     enabled: true
     host_name: test-host
@@ -93,6 +95,7 @@ func TestSendWebhookNotificationMissingURL(t *testing.T) {
     timer_interval_seconds: 60
 key_server:
     url: https://example.com/keys.txt
+    fetch_timeout_seconds: 30
 `)
 
 	errMsg := SendWebhookNotification("keys updated", "success")
@@ -111,6 +114,7 @@ func TestSendWebhookNotificationHTTPError(t *testing.T) {
     timer_interval_seconds: 60
 key_server:
     url: https://example.com/keys.txt
+    fetch_timeout_seconds: 30
 webhook:
     enabled: true
     host_name: test-host

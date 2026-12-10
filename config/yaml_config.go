@@ -22,9 +22,10 @@ type yamlConfig struct {
 		EnsureLiveKeys       bool        `yaml:"ensure_live_keys"`
 	} `yaml:"basic"`
 	KeyServer struct {
-		URL                   URLString `yaml:"url"`
-		AllowedSSHKeyTypes    []string  `yaml:"allowed_ssh_key_types"`
-		DisallowedSSHKeyTypes []string  `yaml:"disallowed_ssh_key_types"`
+		URL                   URLString   `yaml:"url"`
+		FetchTimeoutSeconds   PositiveInt `yaml:"fetch_timeout_seconds"`
+		AllowedSSHKeyTypes    []string    `yaml:"allowed_ssh_key_types"`
+		DisallowedSSHKeyTypes []string    `yaml:"disallowed_ssh_key_types"`
 	} `yaml:"key_server"`
 	Webhook struct {
 		Enabled    bool      `yaml:"enabled"`
@@ -44,6 +45,7 @@ func getDefaultYamlConfig() yamlConfig {
 	cfg.Basic.AuthorisedKeysPath = PathString(".ssh/authorized_keys")
 
 	cfg.KeyServer.URL = ""
+	cfg.KeyServer.FetchTimeoutSeconds = 30
 	cfg.KeyServer.AllowedSSHKeyTypes = slices.Clone(constants.DefaultAllowedSSHKeyTypes)
 	cfg.KeyServer.DisallowedSSHKeyTypes = slices.Clone(constants.DefaultDisallowedSSHKeyTypes)
 
@@ -101,6 +103,10 @@ func ValidateYamlConfig(cfg yamlConfig) error {
 	}
 	if parsedURL.Scheme != "https" && !utils.IsLocalhost(parsedURL.Hostname()) {
 		return fmt.Errorf("key server URL %q must use https; http is only permitted for localhost to protect against man in the middle attacks", keyServerURL)
+	}
+
+	if cfg.KeyServer.FetchTimeoutSeconds.Int() <= 0 {
+		return fmt.Errorf("fetch timeout must be positive")
 	}
 
 	if cfg.Basic.FixPerms && !cfg.Basic.CheckPerms {

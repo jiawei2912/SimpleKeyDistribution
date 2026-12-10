@@ -6,8 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jiawei2912/SimpleKeyDistribution/config"
 	"github.com/jiawei2912/SimpleKeyDistribution/constants"
@@ -99,6 +102,55 @@ func TestPollKeyServerErrorKeepsPreviousKeys(t *testing.T) {
 	}
 }
 
+// A key server that accepts the connection but then never responds
+// must not wedge the poll goroutine forever: the fetch is bounded by
+// the configured timeout and fails like any other fetch error — the
+// previous keys are kept and no notification fires. Without the
+// timeout the daemon would sit on the stalled connection while looking
+// healthy to systemd.
+func TestPollKeyServerTimesOutOnUnresponsiveKeyServer(t *testing.T) {
+	var stall atomic.Bool
+
+	m, _ := newTestMonitorWithKeyServerYAML(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !stall.Load() {
+			w.Write([]byte(validPublicKeyOne + "\n"))
+			return
+		}
+		// Hold the response open until the client gives up: when the
+		// fetch times out the client disconnects and the request
+		// context is cancelled, so the handler returns on its own and
+		// the test server can shut down without any test-side
+		// release to coordinate.
+		<-r.Context().Done()
+	}), 1, "")
+
+	m.pollKeyServer() // prime the keys with a responsive server
+
+	stall.Store(true)
+
+	ch := m.Subscribe()
+
+	// The poll must return on its own within a sane bound instead of
+	// waiting on the stalled server forever.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		m.pollKeyServer()
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the poll did not return; the fetch timeout did not bound the request")
+	}
+
+	if notified(t, ch) {
+		t.Fatal("expected no notification when the fetch times out")
+	}
+	if got := m.GetKeys(); !slices.Equal(got, []string{validPublicKeyOne}) {
+		t.Fatalf("previous keys should be kept when the fetch times out, got %v", got)
+	}
+}
+
 func TestPollKeyServerRejectsNonUTF8Response(t *testing.T) {
 	m, ch := newTestMonitor(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte{0xff, 0xfe, 0xfd})
@@ -141,7 +193,7 @@ func TestNewMonitorPrimesPreviousKeys(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	cfg := loadTestConfig(t, server.URL, "")
+	cfg := loadTestConfig(t, server.URL, 30, "")
 	m := NewMonitor(&cfg, primed)
 	ch := m.Subscribe()
 
@@ -249,7 +301,7 @@ func TestPollKeyServerAppliesKeyTypePolicy(t *testing.T) {
 	body := validPublicKeyOne + "\n" + rsaPublicKey + "\n"
 	m, ch := newTestMonitorWithKeyServerYAML(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(body))
-	}), "    allowed_ssh_key_types:\n        - ssh-ed25519\n")
+	}), 30, "    allowed_ssh_key_types:\n        - ssh-ed25519\n")
 
 	m.pollKeyServer()
 
@@ -302,31 +354,33 @@ func TestGetKeysConcurrentWithPoll(t *testing.T) {
 // backed by handler, plus a subscription taken before any polling (the
 // Notifier must have a subscriber before Notify is called).
 func newTestMonitor(t *testing.T, handler http.Handler) (*Monitor, <-chan struct{}) {
-	return newTestMonitorWithKeyServerYAML(t, handler, "")
+	return newTestMonitorWithKeyServerYAML(t, handler, 30, "")
 }
 
-// newTestMonitorWithKeyServerYAML is newTestMonitor, with extra yaml
-// lines appended inside the key_server section of the test config, so
-// tests can exercise the configured key type policy end to end.
-func newTestMonitorWithKeyServerYAML(t *testing.T, handler http.Handler, extraKeyServerYAML string) (*Monitor, <-chan struct{}) {
+// newTestMonitorWithKeyServerYAML is newTestMonitor, with the key fetch
+// timeout and any extra yaml lines inside the key_server section of
+// the test config set by the caller, so tests can exercise the
+// configured key type policy and fetch timeout end to end.
+func newTestMonitorWithKeyServerYAML(t *testing.T, handler http.Handler, fetchTimeoutSeconds int, extraKeyServerYAML string) (*Monitor, <-chan struct{}) {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	cfg := loadTestConfig(t, server.URL, extraKeyServerYAML)
+	cfg := loadTestConfig(t, server.URL, fetchTimeoutSeconds, extraKeyServerYAML)
 	m := NewMonitor(&cfg, nil)
 	return m, m.Subscribe()
 }
 
 // loadTestConfig writes a conf.yaml pointing the key server at
-// keyServerURL (plus any extra key_server yaml lines), makes its
-// directory the working directory, and loads it through the config
-// manager, exactly like the program does at startup: the values are
-// proven to come out of a real config file rather than being
-// constructed here.
-func loadTestConfig(t *testing.T, keyServerURL, extraKeyServerYAML string) config.Config {
+// keyServerURL with fetch_timeout_seconds: fetchTimeoutSeconds (plus
+// any extra key_server yaml lines), makes its directory the working
+// directory, and loads it through the config manager, exactly like the
+// program does at startup: the values are proven to come out of a real
+// config file rather than being constructed here.
+func loadTestConfig(t *testing.T, keyServerURL string, fetchTimeoutSeconds int, extraKeyServerYAML string) config.Config {
 	t.Helper()
-	conf := "basic:\n    timer_interval_seconds: 60\nkey_server:\n    url: " + keyServerURL + "\n" + extraKeyServerYAML
+	conf := "basic:\n    timer_interval_seconds: 60\nkey_server:\n    url: " + keyServerURL +
+		"\n    fetch_timeout_seconds: " + strconv.Itoa(fetchTimeoutSeconds) + "\n" + extraKeyServerYAML
 
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, constants.ConfigPath), []byte(conf), 0o600); err != nil {

@@ -19,6 +19,7 @@ const validConfYAML = `basic:
     authorised_keys_path: .ssh/authorized_keys
 key_server:
     url: https://keys.example.com/authorized_keys.txt
+    fetch_timeout_seconds: 45
     allowed_ssh_key_types:
         - ssh-ed25519
         - ssh-rsa
@@ -88,6 +89,9 @@ func TestLoadConfigCreatesDefaultFile(t *testing.T) {
 	if got := cfg.KeyServer.URL.String(); got != "" {
 		t.Errorf("default key_server.url = %q, want empty", got)
 	}
+	if cfg.KeyServer.FetchTimeoutSeconds.Int() != 30 {
+		t.Errorf("default fetch_timeout_seconds = %d, want 30", cfg.KeyServer.FetchTimeoutSeconds.Int())
+	}
 	if got := cfg.KeyServer.AllowedSSHKeyTypes; len(got) != len(constants.DefaultAllowedSSHKeyTypes) {
 		t.Errorf("default allowed_ssh_key_types = %v, want the default list", got)
 	}
@@ -128,6 +132,9 @@ func TestLoadConfigReadsExistingFile(t *testing.T) {
 	}
 	if got := cfg.KeyServer.URL.String(); got != "https://keys.example.com/authorized_keys.txt" {
 		t.Errorf("key_server.url = %q", got)
+	}
+	if cfg.KeyServer.FetchTimeoutSeconds.Int() != 45 {
+		t.Errorf("fetch_timeout_seconds = %d, want 45", cfg.KeyServer.FetchTimeoutSeconds.Int())
 	}
 	if got := cfg.KeyServer.AllowedSSHKeyTypes; len(got) != 2 || got[0] != "ssh-ed25519" || got[1] != "ssh-rsa" {
 		t.Errorf("allowed_ssh_key_types = %v", got)
@@ -180,6 +187,31 @@ func TestLoadConfigRejectsInvalidInterval(t *testing.T) {
 	}
 }
 
+func TestLoadConfigRejectsInvalidFetchTimeout(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+	}{
+		{name: "negative", value: "-5"},
+		{name: "zero", value: "0"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			chdir(t, t.TempDir())
+			writeConf(t, "key_server:\n    url: https://keys.example.com/keys.txt\n    fetch_timeout_seconds: "+tt.value+"\n")
+
+			_, _, err := loadConfig(constants.ConfigPath)
+			if err == nil {
+				t.Fatal("expected an error for a non-positive fetch_timeout_seconds")
+			}
+			if !strings.Contains(err.Error(), "value must be positive") {
+				t.Fatalf("got %q, want a positive value error", err)
+			}
+		})
+	}
+}
+
 func TestLoadConfigRejectsURLWithoutScheme(t *testing.T) {
 	chdir(t, t.TempDir())
 	writeConf(t, "key_server:\n    url: keys.example.com/authorized_keys.txt\n")
@@ -211,31 +243,31 @@ func TestValidateYamlConfig(t *testing.T) {
 		},
 		{
 			name: "https key server URL",
-			conf: "basic:\n    timer_interval_seconds: 60\nkey_server:\n    url: https://keys.example.com/keys.txt\n",
+			conf: "basic:\n    timer_interval_seconds: 60\nkey_server:\n    url: https://keys.example.com/keys.txt\n    fetch_timeout_seconds: 30\n",
 		},
 		{
 			name: "http key server URL for localhost",
-			conf: "basic:\n    timer_interval_seconds: 60\nkey_server:\n    url: http://127.0.0.1:8080/keys.txt\n",
+			conf: "basic:\n    timer_interval_seconds: 60\nkey_server:\n    url: http://127.0.0.1:8080/keys.txt\n    fetch_timeout_seconds: 30\n",
 		},
 		{
 			name:    "webhook enabled without URL",
-			conf:    "basic:\n    timer_interval_seconds: 60\nkey_server:\n    url: https://keys.example.com/keys.txt\nwebhook:\n    enabled: true\n",
+			conf:    "basic:\n    timer_interval_seconds: 60\nkey_server:\n    url: https://keys.example.com/keys.txt\n    fetch_timeout_seconds: 30\nwebhook:\n    enabled: true\n",
 			wantErr: "webhook URL cannot be empty",
 		},
 		{
 			name: "webhook enabled with URL",
-			conf: "basic:\n    timer_interval_seconds: 60\nkey_server:\n    url: https://keys.example.com/keys.txt\nwebhook:\n    enabled: true\n    url: https://hooks.example.com/skd\n",
+			conf: "basic:\n    timer_interval_seconds: 60\nkey_server:\n    url: https://keys.example.com/keys.txt\n    fetch_timeout_seconds: 30\nwebhook:\n    enabled: true\n    url: https://hooks.example.com/skd\n",
 		},
 		{
 			// fix_perms only makes sense when check_perms is on:
 			// there is nothing to fix if nothing is checked.
 			name:    "fix_perms without check_perms",
-			conf:    "basic:\n    timer_interval_seconds: 60\n    fix_perms: true\nkey_server:\n    url: https://keys.example.com/keys.txt\n",
+			conf:    "basic:\n    timer_interval_seconds: 60\n    fix_perms: true\nkey_server:\n    url: https://keys.example.com/keys.txt\n    fetch_timeout_seconds: 30\n",
 			wantErr: "fix_perms cannot be true if check_perms is false",
 		},
 		{
 			name: "fix_perms with check_perms",
-			conf: "basic:\n    timer_interval_seconds: 60\n    check_perms: true\n    fix_perms: true\nkey_server:\n    url: https://keys.example.com/keys.txt\n",
+			conf: "basic:\n    timer_interval_seconds: 60\n    check_perms: true\n    fix_perms: true\nkey_server:\n    url: https://keys.example.com/keys.txt\n    fetch_timeout_seconds: 30\n",
 		},
 		{
 			// A missing interval unmarshals to 0; PositiveInt never
@@ -246,7 +278,15 @@ func TestValidateYamlConfig(t *testing.T) {
 		},
 		{
 			name: "timer interval present",
-			conf: "basic:\n    timer_interval_seconds: 300\nkey_server:\n    url: https://keys.example.com/keys.txt\n",
+			conf: "basic:\n    timer_interval_seconds: 300\nkey_server:\n    url: https://keys.example.com/keys.txt\n    fetch_timeout_seconds: 30\n",
+		},
+		{
+			// Like the timer interval, a missing fetch timeout
+			// unmarshals to 0 (PositiveInt never fires on a key that
+			// isn't there) and must be caught by validation instead.
+			name:    "missing fetch timeout",
+			conf:    "basic:\n    timer_interval_seconds: 60\nkey_server:\n    url: https://keys.example.com/keys.txt\n",
+			wantErr: "fetch timeout must be positive",
 		},
 	}
 
@@ -301,7 +341,7 @@ func TestManagerGetConfigLoadsAndCaches(t *testing.T) {
 	}
 
 	// A second call must return the cached config, not re-read the file.
-	writeConf(t, "basic:\n    timer_interval_seconds: 300\nkey_server:\n    url: https://elsewhere.example.com/keys.txt\n")
+	writeConf(t, "basic:\n    timer_interval_seconds: 300\nkey_server:\n    url: https://elsewhere.example.com/keys.txt\n    fetch_timeout_seconds: 30\n")
 	cfg, _, err = m.GetConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -370,7 +410,7 @@ func TestManagerReload(t *testing.T) {
 	}
 
 	// A reload picks up changes made to the file.
-	writeConf(t, "basic:\n    timer_interval_seconds: 300\nkey_server:\n    url: https://elsewhere.example.com/keys.txt\n")
+	writeConf(t, "basic:\n    timer_interval_seconds: 300\nkey_server:\n    url: https://elsewhere.example.com/keys.txt\n    fetch_timeout_seconds: 30\n")
 	if err := m.Reload(); err != nil {
 		t.Fatal(err)
 	}
@@ -402,6 +442,7 @@ func TestManagerReloadWith(t *testing.T) {
 	var yamlCfg yamlConfig
 	yamlCfg.Basic.TimerIntervalSeconds = 60
 	yamlCfg.KeyServer.URL = "https://keys.example.com/keys.txt"
+	yamlCfg.KeyServer.FetchTimeoutSeconds = 30
 
 	m := newTestManager()
 	if err := m.ReloadWith(Config{yamlConfig: yamlCfg}); err != nil {
@@ -430,6 +471,7 @@ func TestManagerSaveRunningConfig(t *testing.T) {
 	var yamlCfg yamlConfig
 	yamlCfg.Basic.TimerIntervalSeconds = 60
 	yamlCfg.KeyServer.URL = "https://keys.example.com/keys.txt"
+	yamlCfg.KeyServer.FetchTimeoutSeconds = 30
 	m := newTestManager()
 	if err := m.ReloadWith(Config{yamlConfig: yamlCfg}); err != nil {
 		t.Fatal(err)
@@ -462,6 +504,7 @@ func TestManagerSaveConfig(t *testing.T) {
 	var yamlCfg yamlConfig
 	yamlCfg.Basic.TimerIntervalSeconds = 300
 	yamlCfg.KeyServer.URL = "https://keys.example.com/keys.txt"
+	yamlCfg.KeyServer.FetchTimeoutSeconds = 30
 
 	m := newTestManager()
 	if err := m.SaveConfig(Config{yamlConfig: yamlCfg}); err != nil {
@@ -497,6 +540,7 @@ func TestConfigMarshalYAML(t *testing.T) {
 	var yamlCfg yamlConfig
 	yamlCfg.Basic.TimerIntervalSeconds = 60
 	yamlCfg.KeyServer.URL = "https://keys.example.com/keys.txt"
+	yamlCfg.KeyServer.FetchTimeoutSeconds = 30
 	yamlCfg.Webhook.HostName = "test-host"
 
 	data, err := yaml.Marshal(Config{yamlConfig: yamlCfg})
@@ -509,6 +553,7 @@ func TestConfigMarshalYAML(t *testing.T) {
 		"timer_interval_seconds: 60",
 		"key_server:",
 		"url: https://keys.example.com/keys.txt",
+		"fetch_timeout_seconds: 30",
 		"webhook:",
 		"host_name: test-host",
 	} {

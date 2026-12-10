@@ -1,6 +1,6 @@
 # Simple SSH Key Distribution
 - Author: jiawei2912
-- Updated: 2026-12-03
+- Updated: 2026-12-10
 
 ## Overview
 
@@ -10,7 +10,7 @@ against a configured file server (hosting a list of public keys).
 ## Features
 
 - **Pull-based**: This program pulls, so it doesn't need to be exposed.
-- **Update or Sync**: Can be configured to append or to synchornise (destructive) public keys.
+- **Update or Sync**: Can be configured to append or to synchronise public keys.
 - **Key validation**: Fetched keys are parsed and type-checked with a Go SSH library; no external tools are required.
 - **Simple Key Server**: Public keys can be hosted on anything that can serve a text file.
 - **Webhook**: The script can notify a service via webhook (untested).
@@ -26,13 +26,14 @@ against a configured file server (hosting a list of public keys).
 - OverrideExistingKeys: If true, all keys are synchronised - keys that do not exist in the key server will be removed.
 - CheckPerms: If true, SKD will refuse to update the authoriised key file if its permissions are too permissive.
 - FixPerms: If true, SKD will attempt to fix the permissions of the authorised key file.
-- EnsureLiveKeys: If true, SKD will also check and update the authorised keys file (if necessary) each poll interval to ensure that the file is consistent. The check compares the file against the key log and logs a warning for every difference it finds: in append mode every managed key must be in the file, in override mode the file must hold exactly the managed keys.
+- EnsureLiveKeys: If true, SKD will also check and update the authorised keys file (if necessary) each poll interval to ensure that the file is consistent with what it expects in its key log.
 - AuthorisedKeysPath: The path to the authorised keys file. Defaults to ~/.ssh/authorized_keys.
 
 ### Key Server Settings
 - URL: Must point to an HTTP GET endpoint that returns a text file (containing one public key per line).
+- FetchTimeoutSeconds: How long before the HTTP fetch to the key server times out.
 - AllowedSSHKeyTypes: Types of keys that SKD will accept. A list containing * (or no list at all) accepts every type except those in DisallowedSSHKeyTypes.
-- DisallowedSSHKeyTypes: Types of keys that SKD will not accept. This list always wins over AllowedSSHKeyTypes.
+- DisallowedSSHKeyTypes: Types of keys that SKD will not accept. (Trumps allowed types if there's a conflict.)
 
 ### Webhook Settings
 - Enabled: If true, SKD will send a webhook message whenever it updates the keys.
@@ -44,50 +45,36 @@ against a configured file server (hosting a list of public keys).
 ```
 git clone https://github.com/jiawei2912/SimpleKeyDistribution
 ```
-### Configure conf.json
+### Configuring and Running SKD
 ```
-cp conf.template.json conf.json
-nano conf.json
+./skd
 ```
+Manually running SKD will create a default conf.yaml if a conf.yaml doesn't exist. 
 Refer to the configuration section above for explanations of each setting.
-### Running SKD
+
+## Running SKD as a Service
+SKD can install itself as a systemd user service with the following command:
 ```
-(TBC)
+./skd --create-service
+```
+Alternatively, it can install then enable and run itself with:
+```
+./skd --install-service
+```
+To remove (and disable) the service, run:
+```
+./skd --remove-service
 ```
 
-## Requirements
+## Development
 
-- Go 1.21 or newer (build time only; the binary has no runtime
-  dependencies beyond the Go standard library and `gopkg.in/yaml.v3`)
+### Requirements
 
-## Build
+- Go 1.21 or newer
 
+### Running
 ```sh
-go build -o skd .
-```
-
-```yaml
-basic:
-    timer_interval_seconds: 300
-    override_existing_keys: true
-    check_perms: true
-    fix_perms: true
-    ensure_live_keys: true
-    authorised_keys_path: .ssh/authorized_keys
-key_server:
-    url: https://keys.example.com/authorized_keys.txt
-    allowed_ssh_key_types:
-        - ssh-rsa
-        - ecdsa-sha2-nistp256
-        - ecdsa-sha2-nistp384
-        - ecdsa-sha2-nistp521
-        - ssh-ed25519
-    disallowed_ssh_key_types:
-        - ssh-dss
-webhook:
-    enabled: false
-    host_name: SKD Client
-    url: ""
+go run .
 ```
 
 # Changelog
@@ -95,6 +82,7 @@ webhook:
 - Ported to Go
 - Windows is no longer supported.
 - Keys managed by SKD are now clearly marked with a comment.
+- Command line flags added that allow SKD to insert the service file directly.
 
 # 1.1.0
 - Original Python Version

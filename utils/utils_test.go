@@ -4,7 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/jiawei2912/SimpleKeyDistribution/constants"
 )
 
 func TestGetDiffBetweenLists(t *testing.T) {
@@ -123,6 +126,36 @@ func TestGetUserHomeDir(t *testing.T) {
 	}
 	if !filepath.IsAbs(home) {
 		t.Errorf("GetUserHomeDir = %q, want an absolute path", home)
+	}
+}
+
+func TestGetUserServiceFilePath(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", "/tmp/skd-xdg-home")
+
+	path, err := GetUserServiceFilePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join("/tmp/skd-xdg-home", "systemd", "user"); path != want {
+		t.Fatalf("GetUserServiceFilePath = %q, want %q", path, want)
+	}
+}
+
+// Without XDG_CONFIG_HOME the directory is derived from the user's home
+// directory. This guards against the inverted condition that made the
+// success case return an error instead.
+func TestGetUserServiceFilePathViaHomeDir(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", "")
+
+	path, err := GetUserServiceFilePath()
+	if err != nil {
+		t.Fatalf("GetUserServiceFilePath must not fail when the home directory is known: %v", err)
+	}
+	if !filepath.IsAbs(path) {
+		t.Errorf("GetUserServiceFilePath = %q, want an absolute path", path)
+	}
+	if !strings.HasSuffix(path, constants.SystemServiceRelDirectory) {
+		t.Errorf("GetUserServiceFilePath = %q, want it to end in %q", path, constants.SystemServiceRelDirectory)
 	}
 }
 
