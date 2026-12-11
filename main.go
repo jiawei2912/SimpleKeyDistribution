@@ -37,7 +37,7 @@ func main() {
 	}
 	cfg = runningCfg
 
-	logger.Info("Starting Simple Key Distribution %s...", verNum)
+	logger.Info("Starting Simple Key Distribution %s...", constants.Version)
 	logger.Info("Configuration settings:")
 	if settings, err := yaml.Marshal(cfg); err == nil {
 		logger.Info("%s", string(settings))

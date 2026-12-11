@@ -46,10 +46,7 @@ func createService() error {
 	if err != nil {
 		return err
 	}
-	workingDir, err := os.Getwd()
-	if err != nil {
-		return err
-	}
+	workingDir := filepath.Dir(execPath)
 
 	unitPath, err := GetUserServiceFilePath()
 	if err != nil {
@@ -83,7 +80,7 @@ func createService() error {
 	}
 
 	logger.Info("SKD service file created at %s.", unitPath)
-	logger.Info("Note: The service file assumes the SKD binary is located at %s. If you shift the binary, please re-create the service file.", workingDir)
+	logger.Info("Note: The service's working directory is pinned to the SKD binary's directory (%s). If you shift the binary, please re-create the service file.", workingDir)
 	return nil
 }
 

@@ -2,10 +2,12 @@ package commands
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/jiawei2912/SimpleKeyDistribution/constants"
+	"github.com/jiawei2912/SimpleKeyDistribution/utils"
 )
 
 func TestCreateServiceWritesUnitFile(t *testing.T) {
@@ -28,20 +30,18 @@ func TestCreateServiceWritesUnitFile(t *testing.T) {
 		t.Fatalf("unit file holds an unfilled template placeholder:\n%s", unit)
 	}
 
-	// The service must start this binary from the directory it was
-	// created in; SKD reads conf.yaml from its working directory.
+	// The service must run this binary with its working directory pinned
+	// to the binary's directory; SKD reads conf.yaml from there. The test
+	// binary runs from a build directory away from the test's cwd, so
+	// this assertion fails if createService ever reverts to os.Getwd().
 	execPath, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	workingDir, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
 		"Description=" + constants.SystemServiceDescription,
 		"ExecStart=" + execPath,
-		"WorkingDirectory=" + workingDir,
+		"WorkingDirectory=" + utils.QuotePathIfNeeded(filepath.Dir(execPath)),
 		"Restart=on-failure",
 		"WantedBy=default.target",
 	} {

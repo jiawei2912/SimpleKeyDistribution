@@ -1,6 +1,6 @@
 # Simple SSH Key Distribution
 - Author: jiawei2912
-- Updated: 2026-12-10
+- Updated: 2026-12-11
 
 ## Overview
 
@@ -57,15 +57,7 @@ Settings can also be configured directly from the command line, with the setting
 ```
 ./skd --configure basic.check_perms=false key_server.url="https://keys.example.com/authorized_keys.txt"
 ```
-The keys mirror the yaml keys with their section prefix: basic.timer_interval_seconds, basic.override_existing_keys,
-basic.check_perms, basic.fix_perms, basic.ensure_live_keys, basic.authorised_keys_path, key_server.url,
-key_server.fetch_timeout_seconds, key_server.allowed_ssh_key_types, key_server.disallowed_ssh_key_types,
-webhook.enabled, webhook.host_name and webhook.url. List values are comma separated, e.g.
-key_server.allowed_ssh_key_types="ssh-ed25519,ssh-rsa"; an empty value clears the list. A configure is all or
-nothing: the settings must produce a valid config, and nothing is written when they do not — an existing file is
-left untouched and no file is created. A conf.yaml that does not exist yet is created from the defaults plus the
-given settings, which is enough to go from a fresh clone to a working SKD in one command.
-Settings apply the next time SKD starts; restart the service if it is running.
+Anything in conf.yaml can be set like this.
 
 ## Running SKD as a Service
 SKD can install itself as a systemd user service with the following command:
@@ -79,6 +71,12 @@ Alternatively, it can install then enable and run itself with:
 To remove (and disable) the service, run:
 ```
 ./skd --remove-service
+```
+
+Note: As SKD is installed as a user service, linger must be enabled for SKD to run
+on system startup. Otherwise, it will start only when the user logs in.
+```
+sudo loginctl enable-linger <user>
 ```
 
 ## Development

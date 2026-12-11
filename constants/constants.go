@@ -1,5 +1,7 @@
 package constants
 
+const Version = "2.0.0"
+
 const ConfigPath = "conf.yaml"
 const KeyLogPath = "key_log.txt"
 const ExpectedAuthorisedKeysPermissions = 0600
