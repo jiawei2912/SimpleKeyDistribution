@@ -79,6 +79,12 @@ on system startup. Otherwise, it will start only when the user logs in.
 sudo loginctl enable-linger <user>
 ```
 
+## Disclaimer
+This program is provided as-is, without warranty of any kind. Use at your own risk. 
+The author is not responsible for any damage or loss caused by this program.
+
+Note: While this program is covered by tests, the tests are written by LLM.
+
 ## Development
 
 ### Requirements
