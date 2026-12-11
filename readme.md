@@ -83,7 +83,7 @@ sudo loginctl enable-linger <user>
 This program is provided as-is, without warranty of any kind. Use at your own risk. 
 The author is not responsible for any damage or loss caused by this program.
 
-Note: While this program is covered by tests, the tests are written by LLM.
+Note: While this program is covered by tests, the tests are written by LLMs.
 
 ## Development
 
