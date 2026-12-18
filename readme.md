@@ -44,7 +44,7 @@ against a configured file server (hosting a list of public keys).
 ## Installation
 ### Get the Files
 ```
-curl -LO https://github.com/jiawei2912/SimpleKeyDistribution/releases/download/v2.0.0/skd
+curl -LO https://github.com/jiawei2912/SimpleKeyDistribution/releases/download/v2.0.1/skd
 ```
 ### Configuring and Running SKD
 ```
