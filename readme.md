@@ -96,19 +96,20 @@ Note: While this program is covered by tests, the tests are written by LLMs.
 go run .
 ```
 
-# 2.0.1
-## Fixed
+# Changelog
+
+## 2.0.1
+### Fixed
 - Erroneous 200 returns from the key server no longer wipe local keys. Local keys are wiped only if a blank file (or a file containing only whitespaces) is received.
-## Others
+### Others
 - Git History deleted.
 
-# Changelog
-# 2.0.0
+## 2.0.0
 - Ported to Go
 - Windows is no longer supported.
 - Keys managed by SKD are now clearly marked with a comment.
 - Command line flags added that allow SKD to insert the service file directly.
 - conf.yaml can now be configured from the command line with --configure.
 
-# 1.1.0
+## 1.1.0
 - Original Python Version
