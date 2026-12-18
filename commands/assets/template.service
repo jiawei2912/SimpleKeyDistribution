@@ -1,0 +1,13 @@
+[Unit]
+Description={{.Description}}
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart={{.ExecStart}}
+WorkingDirectory={{.WorkingDirectory}}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
